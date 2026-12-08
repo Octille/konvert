@@ -1,28 +1,27 @@
 import { FFmpeg } from "@ffmpeg/ffmpeg";
 import { fetchFile, toBlobURL } from "@ffmpeg/util";
 
-let ffmpeg: FFmpeg | null = null;
+let loaded: FFmpeg | null = null;
+let reportProgress: ((progress: number) => void) | undefined;
 
-export async function getFFmpeg(
-  onProgress?: (progress: number) => void
-): Promise<FFmpeg> {
-  if (ffmpeg) return ffmpeg;
+async function getFFmpeg(): Promise<FFmpeg> {
+  if (loaded) return loaded;
 
-  ffmpeg = new FFmpeg();
+  const ffmpeg = new FFmpeg();
+  ffmpeg.on("progress", ({ progress }) => {
+    reportProgress?.(Math.min(100, Math.max(0, Math.round(progress * 100))));
+  });
 
-  if (onProgress) {
-    ffmpeg.on("progress", ({ progress }) => {
-      onProgress(Math.round(progress * 100));
-    });
-  }
-
-  const baseURL = "https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm";
+  // Next bundles the FFmpeg worker as a classic script, which can only load the UMD build
+  const baseURL = "https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd";
 
   await ffmpeg.load({
     coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, "text/javascript"),
     wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, "application/wasm"),
   });
 
+  // Only remember it once it has loaded, so a failed load can be retried
+  loaded = ffmpeg;
   return ffmpeg;
 }
 
@@ -30,35 +29,48 @@ export interface ConversionOptions {
   inputFile: File;
   outputFormat: string;
   onProgress?: (progress: number) => void;
+  signal?: AbortSignal;
 }
 
 export async function convertFile({
   inputFile,
   outputFormat,
   onProgress,
+  signal,
 }: ConversionOptions): Promise<{ blob: Blob; filename: string }> {
-  const ff = await getFFmpeg(onProgress);
+  reportProgress = onProgress;
+  const ff = await getFFmpeg();
 
-  const inputName = `input_${Date.now()}.${getExtension(inputFile.name)}`;
-  const baseName = inputFile.name.replace(/\.[^/.]+$/, "");
-  const outputName = `${baseName}.${outputFormat}`;
+  const stop = () => {
+    ff.terminate();
+    loaded = null; // A stopped engine can't be reused
+  };
+  signal?.throwIfAborted();
+  signal?.addEventListener("abort", stop, { once: true });
 
-  // Write input file to FFmpeg virtual filesystem
-  await ff.writeFile(inputName, await fetchFile(inputFile));
+  // Fixed names, since ffmpeg would read a file called "-x.mp4" as an option
+  const input = `input.${getExtension(inputFile.name)}`;
+  const output = `output.${outputFormat}`;
 
-  // Build FFmpeg command based on conversion type
-  const args = buildArgs(inputName, outputName, outputFormat);
-  await ff.exec(args);
+  try {
+    onProgress?.(0);
+    await ff.writeFile(input, await fetchFile(inputFile));
+    if ((await ff.exec(buildArgs(input, output, outputFormat))) !== 0)
+      throw new Error("Couldn't convert this file. It may be damaged, or have no sound.");
+    const data = await ff.readFile(output);
 
-  // Read output
-  const data = await ff.readFile(outputName);
-
-  // Cleanup
-  await ff.deleteFile(inputName);
-  await ff.deleteFile(outputName);
-
-  const blob = new Blob([new Uint8Array(data as Uint8Array)], { type: getMimeType(outputFormat) });
-  return { blob, filename: outputName };
+    const name = inputFile.name.replace(/\.[^/.]+$/, "");
+    return {
+      blob: new Blob([new Uint8Array(data as Uint8Array)], { type: getMimeType(outputFormat) }),
+      filename: `${name}.${outputFormat}`,
+    };
+  } finally {
+    signal?.removeEventListener("abort", stop);
+    if (!signal?.aborted) {
+      await ff.deleteFile(input).catch(() => {});
+      await ff.deleteFile(output).catch(() => {});
+    }
+  }
 }
 
 function getExtension(filename: string): string {
@@ -67,6 +79,10 @@ function getExtension(filename: string): string {
 
 function buildArgs(input: string, output: string, format: string): string[] {
   const base = ["-i", input];
+
+  // GIFs can have odd dimensions and full-range colour, which most players reject
+  if (input.endsWith(".gif"))
+    base.push("-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-pix_fmt", "yuv420p");
 
   switch (format) {
     // Audio extraction / conversion
@@ -117,7 +133,7 @@ function getMimeType(format: string): string {
   return types[format] || "application/octet-stream";
 }
 
-export const SUPPORTED_CONVERSIONS: Record<string, string[]> = {
+export const MEDIA_CONVERSIONS: Record<string, string[]> = {
   // Video inputs
   mp4: ["mp3", "wav", "aac", "ogg", "flac", "webm", "avi", "mov", "mkv", "gif"],
   webm: ["mp3", "wav", "aac", "ogg", "flac", "mp4", "avi", "mov", "mkv", "gif"],
