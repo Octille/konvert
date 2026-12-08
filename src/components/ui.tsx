@@ -27,7 +27,7 @@ export function ChoiceList({
     const idle =
       active instanceof HTMLInputElement
         ? active.id === "prompt" && !active.value
-        : !active?.matches("a, button, summary, ul");
+        : !active?.matches("a, button, summary, ul, video, audio");
     if (idle) suggestedRef.current?.focus({ preventScroll: true });
   }, []);
 
@@ -119,17 +119,20 @@ export function Job({
   label,
   source,
   title,
+  heading = title,
   onRemove,
   children,
 }: {
   label: string;
   source: React.ReactNode;
   title: string;
+  /** Shown instead of the title, for jobs with tabs */
+  heading?: React.ReactNode;
   onRemove: () => void;
   children: React.ReactNode;
 }) {
   return (
-    <li className="border-t border-line py-8">
+    <li className="entry border-t border-line py-8">
       <div className="grid gap-8 md:grid-cols-[1fr_2fr]">
         <section className="min-w-0 flex flex-col gap-3" aria-label={label}>
           <h2 className="font-medium break-words line-clamp-3">{label}</h2>
@@ -139,11 +142,66 @@ export function Job({
           </button>
         </section>
         <section tabIndex={-1} className="min-w-0 outline-none" aria-label={title}>
-          <h2 className="mb-3 text-dim">{title}</h2>
+          {typeof heading === "string" ? (
+            heading && <h2 className="mb-3 text-dim">{heading}</h2>
+          ) : (
+            <div className="mb-5">{heading}</div>
+          )}
           {children}
         </section>
       </div>
     </li>
+  );
+}
+
+export function Tabs<T extends string>({
+  tabs,
+  value,
+  onChange,
+}: {
+  tabs: T[];
+  value: T;
+  onChange: (tab: T) => void;
+}) {
+  const row = useRef<HTMLDivElement>(null);
+  const [marker, setMarker] = useState({ left: 0, width: 0 });
+
+  useEffect(() => {
+    const place = () => {
+      const tab = row.current?.querySelector<HTMLElement>("[aria-selected=true]");
+      if (tab) setMarker({ left: tab.offsetLeft, width: tab.offsetWidth });
+    };
+    place();
+    void document.fonts.ready.then(place);
+  }, [value]);
+
+  return (
+    <div
+      ref={row}
+      role="tablist"
+      className="relative flex gap-6 border-b border-line"
+      onKeyDown={(e) => {
+        const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+        if (!step) return;
+        const next = (tabs.indexOf(value) + step + tabs.length) % tabs.length;
+        onChange(tabs[next]);
+        row.current?.querySelectorAll<HTMLElement>("[role=tab]")[next].focus();
+      }}
+    >
+      {tabs.map((tab) => (
+        <button
+          key={tab}
+          role="tab"
+          aria-selected={tab === value}
+          tabIndex={tab === value ? 0 : -1}
+          onClick={() => onChange(tab)}
+          className="tab"
+        >
+          {tab}
+        </button>
+      ))}
+      <span aria-hidden className="tab-marker" style={{ left: marker.left, width: marker.width }} />
+    </div>
   );
 }
 

@@ -3,36 +3,23 @@
 import { useEffect, useRef, useState } from "react";
 import type { Format, MediaInfo, MediaItem } from "@/lib/media-types";
 import { parseMediaUrl, SITE_NAMES } from "@/lib/platforms";
-import { prepare } from "@/lib/prepare";
+import { batchAddress, prepare } from "@/lib/prepare";
+import { callServer, NeedsKey, saveKey } from "@/lib/server";
+import { markBusy, useBatch } from "@/lib/use-batch";
 import { ChoiceList, Failure, Job, Progress, save, type Choice } from "./ui";
 
 export function LinkJob({ url, onRemove }: { url: string; onRemove: () => void }) {
   const [info, setInfo] = useState<MediaInfo | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Error | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    setError("");
-    fetch("/api/download", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url }),
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error);
-        setInfo(data);
-      })
-      .catch((err) => {
-        if (controller.signal.aborted) return;
-        setError(
-          err instanceof TypeError
-            ? "Konvert's server isn't responding. Check that it's still running."
-            : err.message || "Couldn't read that link."
-        );
-      });
+    setError(null);
+    callServer("/api/download", { url }, controller.signal)
+      .then((res) => res.json())
+      .then(setInfo)
+      .catch((e) => !controller.signal.aborted && setError(e));
     return () => controller.abort();
   }, [url, attempt]);
 
@@ -56,8 +43,10 @@ export function LinkJob({ url, onRemove }: { url: string; onRemove: () => void }
         )
       }
     >
-      {error ? (
-        <Failure message={error} onRetry={() => setAttempt((n) => n + 1)} />
+      {error instanceof NeedsKey ? (
+        <KeyForm message={error.message} onSave={() => setAttempt((n) => n + 1)} />
+      ) : error ? (
+        <Failure message={error.message} onRetry={() => setAttempt((n) => n + 1)} />
       ) : !info ? (
         <div role="status">
           <Progress label={`Looking it up on ${site}`} />
@@ -65,15 +54,119 @@ export function LinkJob({ url, onRemove }: { url: string; onRemove: () => void }
       ) : single ? (
         <Download item={single} />
       ) : (
-        <ul className="max-h-[32rem] overflow-y-auto divide-y divide-line">
-          {info.items.map((item, i) => (
-            <li key={i} className="py-2">
-              <Download item={item} compact />
-            </li>
-          ))}
-        </ul>
+        <DownloadAll items={info.items} name={info.title || `${site} downloads`} />
       )}
     </Job>
+  );
+}
+
+/** Asked for once per device, when downloads run on a server of your own. */
+function KeyForm({ message, onSave }: { message: string; onSave: () => void }) {
+  const [key, setKey] = useState("");
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        saveKey(key);
+        onSave();
+      }}
+    >
+      <p role="status">{message}</p>
+      <div className="flex flex-wrap gap-3">
+        <input
+          type="password"
+          autoComplete="off"
+          aria-label="Access key"
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+          className="field outline-none"
+        />
+        <button disabled={!key.trim()} className="button button-next">Use this key</button>
+      </div>
+      <p className="text-dim">It&apos;s shown when you start the server on your Mac, and only needed once here.</p>
+    </form>
+  );
+}
+
+const ALL_FORMATS: Choice[] = [
+  { id: "1080", name: "video", hint: "up to 1080p", group: "All" },
+  { id: "mp3", name: "mp3", hint: "plays anywhere", group: "All" },
+  { id: "m4a", name: "m4a", hint: "small, good sound", group: "All" },
+];
+
+function DownloadAll({ items, name }: { items: MediaItem[]; name: string }) {
+  const { statuses, finished, started, running, run, reset } = useBatch<MediaItem, string, string>();
+  const hasVideo = items.some((item) => item.formats.some((f) => f.type === "video"));
+
+  const start = (format: string) => {
+    const batch = crypto.randomUUID();
+    void run(
+      items,
+      (item, signal, report, i) => {
+        const label = `${i + 1} of ${items.length}: ${item.title}`;
+        report(label);
+        return prepare(
+          item,
+          format,
+          signal,
+          (event) => report(label, event.type === "progress" ? Math.round(event.percent) : undefined),
+          { batch, position: i + 1 }
+        );
+      },
+      async () => {
+        const address = batchAddress(batch, name);
+        save(address);
+        return address;
+      }
+    );
+  };
+
+  if (started) {
+    const current = statuses.find((s) => s.state === "working");
+    const done = statuses.filter((s) => s.state === "done").length;
+    return (
+      <div className="space-y-4" aria-live="polite">
+        {current?.state === "working" && (
+          <Progress key={current.label} label={current.label} percent={current.percent} />
+        )}
+        {statuses.map(
+          (s, i) => s.state === "error" && <Failure key={i} message={`${items[i].title}: ${s.message}`} />
+        )}
+        {finished?.state === "done" && (
+          <p className="flex flex-wrap gap-x-4">
+            <span>
+              <span className="text-live">✓</span> Saved {done} of {items.length} as one zip
+            </span>
+            <button onClick={() => save(finished.result)} className="text-button">
+              Save again
+            </button>
+          </p>
+        )}
+        <button onClick={reset} className="text-button">
+          {running ? "Cancel" : "Back to the list"}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <p className="mb-1">All {items.length}, as one zip</p>
+      <ChoiceList
+        choices={ALL_FORMATS.filter((f) => hasVideo || f.id !== "1080")}
+        suggested={hasVideo ? "1080" : "mp3"}
+        onChoose={start}
+      />
+      <p className="mt-6 mb-1">Or one at a time</p>
+      <ul className="max-h-[32rem] overflow-y-auto divide-y divide-line">
+        {items.map((item, i) => (
+          <li key={i} className="py-2">
+            <Download item={item} compact />
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -131,6 +224,7 @@ function Download({ item, compact = false }: { item: MediaItem; compact?: boolea
     setFormat(id);
     setStatus({ state: "working", label: "Starting" });
 
+    const release = markBusy();
     let last = 0;
     let label = "Downloading";
     try {
@@ -153,6 +247,8 @@ function Download({ item, compact = false }: { item: MediaItem; compact?: boolea
         state: "error",
         message: error instanceof Error ? error.message : "The download failed.",
       });
+    } finally {
+      release();
     }
   };
 

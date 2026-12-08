@@ -1,5 +1,5 @@
-import { convertFile, MEDIA_CONVERSIONS, type ConversionOptions } from "./ffmpeg";
-import { convertImage, IMAGE_CONVERSIONS } from "./images";
+import { IMAGE_CONVERSIONS } from "./images";
+import { MEDIA_CONVERSIONS } from "./media-formats";
 
 const ALIASES: Record<string, string> = { jpeg: "jpg", jfif: "jpg", tif: "tiff", heif: "heic" };
 
@@ -10,7 +10,9 @@ const CONVERSIONS: Record<string, string[]> = {
 };
 
 const VIDEO = ["mp4", "webm", "avi", "mov", "mkv"];
-const AUDIO = ["mp3", "wav", "aac", "ogg", "flac"];
+const AUDIO = ["mp3", "wav", "aac", "m4a", "ogg", "flac"];
+
+export type Kind = "image" | "video" | "audio" | "pdf";
 
 export const HINTS: Record<string, string> = {
   jpg: "opens anywhere",
@@ -34,7 +36,7 @@ export const HINTS: Record<string, string> = {
   flac: "full quality",
 };
 
-export const ACCEPT = [...Object.keys(CONVERSIONS), ...Object.keys(ALIASES)]
+export const ACCEPT = ["pdf", ...Object.keys(CONVERSIONS), ...Object.keys(ALIASES)]
   .map((ext) => `.${ext}`)
   .join(",");
 
@@ -43,14 +45,17 @@ export function formatOf(file: File): string {
   return ALIASES[ext] ?? ext;
 }
 
-export function kindOf(format: string): "image" | "video" | "audio" {
+/** What a dropped file is. PDFs are their own kind, though images can also become one. */
+export function kindOfFile(file: File): Kind | null {
+  const format = formatOf(file);
+  if (format === "pdf") return "pdf";
+  return format in CONVERSIONS ? kindOf(format) : null;
+}
+
+export function kindOf(format: string): Exclude<Kind, "pdf"> {
   if (VIDEO.includes(format)) return "video";
   if (AUDIO.includes(format)) return "audio";
   return "image";
-}
-
-export function isSupported(file: File): boolean {
-  return formatOf(file) in CONVERSIONS;
 }
 
 /** Formats every file can become. One already in that format counts, and gets skipped. */
@@ -70,27 +75,4 @@ export function suggestedOutput(files: File[], outputs: string[]): string {
   const only = formats.size === 1 ? [...formats][0] : "";
   if (only === "svg" && outputs.includes("png")) return "png";
   return ["mp4", "jpg", "mp3"].find((to) => outputs.includes(to)) ?? outputs[0];
-}
-
-// Conversions take turns: the engines hold whole files in memory
-let queue: Promise<unknown> = Promise.resolve();
-
-export function convert(
-  options: ConversionOptions & { onStart?: (engine: "ffmpeg" | "image") => void }
-): Promise<{ blob: Blob; filename: string }> {
-  const { inputFile, outputFormat, signal, onStart } = options;
-  const result = queue.then(async () => {
-    signal?.throwIfAborted();
-    const from = formatOf(inputFile);
-    if (!IMAGE_CONVERSIONS[from]?.includes(outputFormat)) {
-      onStart?.("ffmpeg");
-      return convertFile(options);
-    }
-    onStart?.("image");
-    const blob = await convertImage(inputFile, from, outputFormat, signal);
-    const name = inputFile.name.replace(/\.[^/.]+$/, "");
-    return { blob, filename: `${name}.${outputFormat}` };
-  });
-  queue = result.catch(() => {});
-  return result;
 }

@@ -1,231 +1,65 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { convert, formatOf, HINTS, outputsForAll, suggestedOutput, kindOf } from "@/lib/convert";
-import { zipFiles } from "@/lib/zip";
-import { ChoiceList, Failure, Job, Progress, save } from "./ui";
+import { useState } from "react";
+import { formatOf, kindOfFile, type Kind } from "@/lib/convert";
+import type { Output } from "@/lib/files";
+import type { Tool } from "@/lib/tools";
+import { useBatch } from "@/lib/use-batch";
+import { CompressPanel, ConvertPanel, ResizePanel, TrimPanel } from "./panels";
+import { Source } from "./previews";
+import { Results, saveAll } from "./results";
+import { Failure, Job, Tabs } from "./ui";
 
-type Output = { blob: Blob; filename: string };
+const PANELS = {
+  Convert: ConvertPanel,
+  Compress: CompressPanel,
+  Trim: TrimPanel,
+  Resize: ResizePanel,
+};
+type Tab = keyof typeof PANELS;
 
-type Status =
-  | { state: "waiting" | "loading" | "working" | "skipped" }
-  | { state: "converting"; percent: number }
-  | ({ state: "done" } & Output)
-  | { state: "error"; message: string };
-
-const GROUPS = { image: "Images", video: "Video", audio: "Audio" };
+function tabsFor(files: File[]): Tab[] {
+  const kind = kindOfFile(files[0]) as Exclude<Kind, "pdf">;
+  // Already tiny, or drawn from shapes rather than pixels
+  const compressible = !files.every((f) => ["svg", "ico"].includes(formatOf(f)));
+  if (kind === "image") return compressible ? ["Convert", "Compress", "Resize"] : ["Convert", "Resize"];
+  return files.length === 1 ? ["Convert", "Compress", "Trim"] : ["Convert", "Compress"];
+}
 
 export function FileJob({ files, onRemove }: { files: File[]; onRemove: () => void }) {
-  const [format, setFormat] = useState("");
-  const [statuses, setStatuses] = useState<Status[]>([]);
-  const [zip, setZip] = useState<Output | null>(null);
-  const [zipError, setZipError] = useState("");
-  const abort = useRef<AbortController | null>(null);
+  const [tab, setTab] = useState<Tab>("Convert");
+  const [title, setTitle] = useState("");
+  const { statuses, finished, started, running, run, reset } = useBatch<File, Output, Output>();
 
-  useEffect(() => () => abort.current?.abort(), []);
-
-  const outputs = outputsForAll(files);
   const label = files.length === 1 ? files[0].name : `${files.length} files`;
-  const running = statuses.some((s) =>
-    ["waiting", "loading", "working", "converting"].includes(s.state)
-  );
+  const supported = !!kindOfFile(files[0]);
+  const Panel = PANELS[tab];
 
-  const start = async (to: string) => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    abort.current = controller;
-    setFormat(to);
-    setStatuses(files.map(() => ({ state: "waiting" })));
-    const finished: Output[] = [];
-
-    for (const [i, file] of files.entries()) {
-      const update = (status: Status) => {
-        if (!signal.aborted)
-          setStatuses((all) => all.map((s, n) => (n === i ? status : s)));
-      };
-      if (formatOf(file) === to) {
-        update({ state: "skipped" });
-        continue;
-      }
-      try {
-        const result = await convert({
-          inputFile: file,
-          outputFormat: to,
-          signal,
-          onStart: (engine) => update({ state: engine === "ffmpeg" ? "loading" : "working" }),
-          onProgress: (percent) => update({ state: "converting", percent }),
-        });
-        if (signal.aborted) return;
-        finished.push(result);
-        update({ state: "done", ...result });
-      } catch (error) {
-        if (signal.aborted) return;
-        update({
-          state: "error",
-          message: error instanceof Error ? error.message : "Couldn't convert that file.",
-        });
-      }
-    }
-
-    if (finished.length === 1) saveOutput(finished[0]);
-    if (finished.length < 2) return;
-    try {
-      const blob = await zipFiles(finished);
-      if (signal.aborted) return;
-      const output = { blob, filename: `${finished.length} ${to} files.zip` };
-      saveOutput(output);
-      setZip(output);
-    } catch {
-      if (!signal.aborted) setZipError("Couldn't make a zip of these. Save them one at a time.");
-    }
-  };
-
-  const chooseAgain = () => {
-    abort.current?.abort();
-    setFormat("");
-    setStatuses([]);
-    setZip(null);
-    setZipError("");
+  const start = (name: string, tool: Tool, zipName: string) => {
+    setTitle(name);
+    void run(files, async (file, signal, report) => tool(file, signal, report), saveAll(zipName));
   };
 
   return (
     <Job
       label={label}
-      title={!format ? "Convert to" : running ? `Converting to ${format}` : `Converted to ${format}`}
+      title={started ? title : tab}
+      heading={!supported ? "" : started ? title : <Tabs tabs={tabsFor(files)} value={tab} onChange={setTab} />}
       onRemove={onRemove}
-      source={<Source files={files} />}
+      source={<Source files={files} preview={supported && !started && tab !== "Trim" && tab !== "Resize"} />}
     >
-      {!outputs.length ? (
+      {!supported ? (
         <Failure message="Konvert can't open this type of file. See “What works here” for the full list." />
-      ) : !format ? (
-        <ChoiceList
-          suggested={suggestedOutput(files, outputs)}
-          onChoose={start}
-          choices={outputs.map((id) => ({
-            id,
-            name: id,
-            hint: HINTS[id],
-            group: GROUPS[kindOf(id)],
-          }))}
-        />
-      ) : (
+      ) : started ? (
         <div className="space-y-4" aria-live="polite">
-          {statuses.map((status, i) => (
-            <FileStatus
-              key={i}
-              name={files[i].name}
-              format={format}
-              status={status}
-              zipped={statuses.length > 1}
-            />
-          ))}
-          {zip && <Saved output={zip} />}
-          {zipError && <Failure message={zipError} />}
-          <button onClick={chooseAgain} className="text-button">
-            {running ? "Cancel" : "Choose another format"}
+          <Results names={files.map((f) => f.name)} statuses={statuses} finished={finished} />
+          <button onClick={reset} className="text-button">
+            {running ? "Cancel" : "Do something else with it"}
           </button>
         </div>
+      ) : (
+        <Panel files={files} onStart={start} />
       )}
     </Job>
   );
-}
-
-function FileStatus({
-  name,
-  format,
-  status,
-  zipped,
-}: {
-  name: string;
-  format: string;
-  status: Status;
-  zipped: boolean;
-}) {
-  switch (status.state) {
-    case "waiting":
-      return <p className="text-dim break-all">{name} is waiting its turn</p>;
-    case "loading":
-      return <Progress label="Loading the video and audio converter" />;
-    case "working":
-      return <Progress label={`Converting ${name}`} />;
-    case "converting":
-      return <Progress label={`Converting ${name}`} percent={status.percent} />;
-    case "skipped":
-      return <p className="text-dim break-all">{name} is already {format}</p>;
-    case "error":
-      return <Failure message={`${name}: ${status.message}`} />;
-    case "done":
-      return <Saved output={status} zipped={zipped} />;
-  }
-}
-
-function Saved({ output, zipped = false }: { output: Output; zipped?: boolean }) {
-  return (
-    <p className="flex flex-wrap gap-x-4 items-baseline">
-      <span className="break-all">
-        <span className="text-live">✓</span> {zipped ? "Converted" : "Saved"} {output.filename}{" "}
-        <span className="text-dim">{formatSize(output.blob.size)}</span>
-      </span>
-      <button
-        onClick={() => saveOutput(output)}
-        aria-label={`${zipped ? "Save" : "Save again"}: ${output.filename}`}
-        className="text-button"
-      >
-        {zipped ? "Save" : "Save again"}
-      </button>
-    </p>
-  );
-}
-
-function Source({ files }: { files: File[] }) {
-  const [preview, setPreview] = useState("");
-  const single = files.length === 1 ? files[0] : null;
-
-  useEffect(() => {
-    if (!single || kindOf(formatOf(single)) !== "image") return;
-    const url = URL.createObjectURL(single);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [single]);
-
-  if (single)
-    return (
-      <>
-        {preview && (
-          // Browsers can't show every format we convert, so hide any that fail
-          <img
-            src={preview}
-            alt=""
-            onError={() => setPreview("")}
-            className="max-h-44 max-w-full mb-3 rounded-md"
-          />
-        )}
-        <p className="text-dim">
-          {formatOf(single)}, {formatSize(single.size)}
-        </p>
-      </>
-    );
-  return (
-    <ul className="max-h-64 overflow-y-auto" tabIndex={0} aria-label="Files in this batch">
-      {files.map((f, i) => (
-        <li key={i} className="flex justify-between gap-4">
-          <span className="truncate">{f.name}</span>
-          <span className="text-dim whitespace-nowrap">{formatSize(f.size)}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function saveOutput({ blob, filename }: Output) {
-  const url = URL.createObjectURL(blob);
-  save(url, filename);
-  // Some browsers are still reading the file when click() returns
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

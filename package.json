@@ -9,22 +9,31 @@
     "start": "next start",
     "lint": "next lint",
     "setup": "python3 -m venv .venv && .venv/bin/pip install --upgrade \"yt-dlp[default,curl-cffi]\"",
-    "test": "node --test \"src/**/*.test.ts\""
+    "test": "node --test \"src/**/*.test.ts\"",
+    "predev": "node scripts/copy-pdf-assets.mjs",
+    "prebuild": "node scripts/copy-pdf-assets.mjs",
+    "serve": "node scripts/serve.mjs"
   },
   "dependencies": {
+    "@cantoo/pdf-lib": "^2.11.1",
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@ffmpeg/util": "^0.12.2",
     "@imagemagick/magick-wasm": "^0.0.46",
+    "@mediabunny/aac-encoder": "^1.66.5",
     "fflate": "^0.8.4",
+    "mediabunny": "^1.66.5",
     "next": "^15.1.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "yazl": "^3.3.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.0.0",
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "@types/yazl": "^3.3.1",
     "postcss": "^8.4.49",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.7.0"

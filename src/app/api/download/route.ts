@@ -1,9 +1,11 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import { guarded, preflight } from "@/lib/access";
 import { parseMediaUrl, UNSUPPORTED } from "@/lib/platforms";
 import { getSpotifyInfo } from "@/lib/spotify";
 import { getInfo } from "@/lib/ytdlp";
 
-export async function POST(req: NextRequest) {
+export const OPTIONS = preflight;
+export const POST = guarded(async (req) => {
   const body = await req.json().catch(() => null);
   const media = parseMediaUrl(body?.url);
   if (!media) return NextResponse.json({ error: UNSUPPORTED }, { status: 400 });
@@ -29,4 +31,4 @@ export async function POST(req: NextRequest) {
       { status: 502 }
     );
   }
-}
+});

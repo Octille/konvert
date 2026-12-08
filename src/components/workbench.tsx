@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ACCEPT, formatOf, isSupported, kindOf } from "@/lib/convert";
+import { ACCEPT, kindOfFile } from "@/lib/convert";
 import { findMediaUrl, UNSUPPORTED } from "@/lib/platforms";
 import { FileJob } from "./file-job";
 import { LinkJob } from "./link-job";
 import { Logo } from "./logo";
+import { PdfJob } from "./pdf-job";
+import { TypedHint } from "./typed-hint";
 
 type Entry = { id: number } & ({ files: File[] } | { url: string });
 
@@ -14,9 +16,11 @@ export function Workbench() {
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
+  const [focused, setFocused] = useState(false);
   const nextId = useRef(0);
   const prompt = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
 
   const addFiles = useCallback((files: File[]) => {
     if (!files.length) return;
@@ -24,7 +28,7 @@ export function Workbench() {
     // Photos, videos and songs convert to different things, so each kind gets its own entry
     const kinds = new Map<string, File[]>();
     for (const file of files) {
-      const kind = isSupported(file) ? kindOf(formatOf(file)) : "unsupported";
+      const kind = kindOfFile(file) ?? "unsupported";
       kinds.set(kind, [...(kinds.get(kind) ?? []), file]);
     }
     const added = [...kinds.values()].map((group) => ({ id: nextId.current++, files: group }));
@@ -40,10 +44,11 @@ export function Workbench() {
     return true;
   }, []);
 
+  // New entries go on top, which may be out of sight after scrolling through older ones
+  const newest = entries[0]?.id;
   useEffect(() => {
-    // On touch screens this would pop up the keyboard
-    if (matchMedia("(pointer: fine)").matches) prompt.current?.focus();
-  }, []);
+    list.current?.firstElementChild?.scrollIntoView({ block: "nearest" });
+  }, [newest]);
 
   // Paste and drop work anywhere on the page, so there's no target to miss
   useEffect(() => {
@@ -105,22 +110,23 @@ export function Workbench() {
         <Logo />
       </header>
 
-      <main className="mt-16 sm:mt-28">
-        <h1 className="text-xl sm:text-2xl font-medium tracking-tight">Paste a link or drop a file</h1>
-        <p className="mt-1 text-dim">Links get downloaded. Files get converted.</p>
+      <main className="mt-16 sm:mt-24">
+        <h1 className="text-2xl sm:text-4xl font-medium tracking-tight">Paste a link or drop a file</h1>
+        <p className="mt-3 text-dim">Download links. Convert, compress, trim and edit files.</p>
 
-        <div className="mt-6 flex flex-wrap gap-3">
+        <div className="mt-8 flex flex-wrap gap-3">
           <form
             noValidate
-            className="flex grow basis-80 min-w-0 items-center p-1 rounded-lg border border-edge focus-within:border-ink"
+            className="flex grow basis-80 min-w-0 items-center p-1.5 rounded-xl border border-edge focus-within:border-ink"
             onSubmit={(e) => {
               e.preventDefault();
               if (!text.trim()) setError("Paste a link first, or choose files to convert.");
               else if (!addLink(text)) setError(UNSUPPORTED);
             }}
           >
-            <div className="flex flex-1 min-w-0 items-center">
+            <div className="relative flex flex-1 min-w-0 items-center">
               <span aria-hidden className="pl-3 text-live">&gt;</span>
+              {!text && !focused && <TypedHint />}
               <input
                 ref={prompt}
                 id="prompt"
@@ -130,6 +136,8 @@ export function Workbench() {
                 autoCapitalize="off"
                 spellCheck={false}
                 value={text}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
                 onChange={(e) => {
                   setText(e.target.value);
                   setError("");
@@ -137,15 +145,14 @@ export function Workbench() {
                 aria-label="Link to download"
                 aria-invalid={!!error}
                 aria-describedby="prompt-error"
-                placeholder="youtube.com/watch?v=..."
-                className="w-full min-w-0 h-10 px-3 bg-transparent text-base sm:text-sm caret-live placeholder:text-dim outline-none"
+                className="w-full min-w-0 h-12 px-3 bg-transparent text-base caret-live outline-none"
               />
             </div>
-            <button type="submit" className={`button ${text.trim() ? "button-next" : ""}`}>
+            <button type="submit" className={`button min-h-12! ${text.trim() ? "button-next" : ""}`}>
               Download
             </button>
           </form>
-          <button onClick={() => picker.current?.click()} className="button min-h-[3.125rem]! rounded-lg! border border-edge grow sm:grow-0">
+          <button onClick={() => picker.current?.click()} className="button min-h-[3.875rem]! rounded-xl! px-5! border border-edge grow sm:grow-0">
             Choose files
           </button>
           <input
@@ -165,10 +172,12 @@ export function Workbench() {
         </p>
 
         {entries.length > 0 && (
-          <ul className="mt-6" aria-label="Your links and files">
+          <ul ref={list} className="mt-6" aria-label="Your links and files">
             {entries.map((e) =>
               "url" in e ? (
                 <LinkJob key={e.id} url={e.url} onRemove={() => remove(e.id)} />
+              ) : kindOfFile(e.files[0]) === "pdf" ? (
+                <PdfJob key={e.id} files={e.files} onRemove={() => remove(e.id)} />
               ) : (
                 <FileJob key={e.id} files={e.files} onRemove={() => remove(e.id)} />
               )
@@ -200,7 +209,8 @@ const SUPPORTED = [
   ["Links", "YouTube, TikTok, Instagram, X, Spotify, SoundCloud"],
   ["Images", "jpg, png, heic, webp, avif, gif, svg, tiff, bmp, ico, psd, jxl"],
   ["Video", "mp4, mov, webm, mkv, avi"],
-  ["Audio", "mp3, wav, aac, ogg, flac"],
+  ["Audio", "mp3, m4a, wav, aac, ogg, flac"],
+  ["PDF", "merge, reorder, rotate, remove pages, turn into images"],
 ];
 
 function Guide() {
@@ -214,7 +224,7 @@ function Guide() {
           </div>
         ))}
       </dl>
-      <p className="mt-6">Files you convert never leave this browser.</p>
+      <p className="mt-6">Your files never leave this browser.</p>
     </div>
   );
 }

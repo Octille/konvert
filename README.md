@@ -6,16 +6,19 @@ Free, open-source media converter and downloader. File conversions run entirely 
 
 One screen: paste a link to download it, or drop files to convert them. Both work anywhere on the page, and several files can be converted at once.
 
-- **File Converter** — Runs 100% client-side.
-  - Images: JPG, PNG, HEIC, WebP, AVIF, GIF, SVG, TIFF, BMP, ICO, PSD and JXL in; JPG, PNG, WebP, AVIF, GIF, TIFF, BMP, ICO and PDF out. GIFs also convert to MP4 and WebM.
-  - Video and audio: MP4, WebM, AVI, MOV, MKV, MP3, WAV, AAC, OGG, FLAC, plus video to GIF.
-- **Media Downloader** — Save video or audio from YouTube, X, Instagram, TikTok and SoundCloud, plus Spotify tracks, albums and playlists (audio matched from YouTube).
+- **Convert** images, video and audio between common formats, including iPhone HEIC photos.
+- **Compress** to a level, or to fit a limit such as 10 MB.
+- **Trim** video and audio, or remove a video's sound. **Resize and crop** images.
+- **PDFs:** merge, reorder, rotate and remove pages, or turn them into images.
+- **Download** from YouTube, X, Instagram, TikTok and SoundCloud, plus Spotify tracks, albums and playlists (audio matched from YouTube). Albums and playlists can be saved as one zip.
+
+Everything except downloading runs in your browser.
 
 ## Tech Stack
 
 - Next.js 15 (App Router)
 - FFmpeg.wasm (client-side video and audio conversion)
-- ImageMagick WASM (client-side image conversion)
+- ImageMagick WASM (images), Mediabunny (hardware-accelerated video), pdf-lib and PDF.js (PDFs)
 - yt-dlp and FFmpeg (downloads, server-side)
 - Tailwind CSS v4
 - TypeScript
@@ -47,11 +50,37 @@ Put these in `.env.local`:
 
 ## Hosting
 
-Run it locally, or on a server where you can install Python and FFmpeg. Serverless hosts such as Vercel won't work. There is no login or rate limiting, so don't expose it to the internet as is.
+The site can live on Vercel for free, while downloads run on your own Mac. Vercel can't run the downloader itself.
+
+**1. Start the download server on your Mac**
+
+```bash
+npm run serve
+```
+
+The first run creates `.env.serve.local` with a random access key and prints it. The server listens on port 3333 and keeps the Mac awake while it runs.
+
+**2. Give it a public address** with [Tailscale Funnel](https://tailscale.com/kb/1223/funnel), which is free for personal use:
+
+```bash
+tailscale funnel 3333
+```
+
+It prints an address like `https://your-mac.your-network.ts.net`.
+
+**3. Deploy the site.** Import the repo on Vercel and set the environment variable `NEXT_PUBLIC_DOWNLOAD_SERVER` to that address.
+
+**4. Let the site in.** Add your Vercel address to `.env.serve.local` and restart the server:
+
+```
+KONVERT_ORIGIN=https://your-site.vercel.app
+```
+
+The site asks for the access key the first time you download on each device. Anyone can use the file tools, but downloads need the key.
 
 ## Privacy
 
-- File conversions happen entirely in your browser using WebAssembly. Files never leave your device.
+- Files you convert, compress or edit are processed in your browser and never leave your device.
 - Downloads pass through the machine running Konvert and sit in its temp folder. Files over an hour old are removed when the next download starts.
 - No analytics, no cookies, no tracking, no accounts.
 

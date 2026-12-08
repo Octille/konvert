@@ -1,4 +1,4 @@
-import { mkdir, readdir, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
@@ -18,11 +18,31 @@ export async function createJob() {
   return { id, dir, work, out };
 }
 
-export async function finishedFile(id: string): Promise<string | null> {
-  if (!/^[0-9a-f-]{36}$/.test(id)) return null;
+export function isJobId(id: unknown): id is string {
+  return typeof id === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
+}
+
+/** Moves a finished job's file into a batch, numbered so the original order is kept. */
+export async function addToBatch(
+  job: { dir: string; out: string },
+  batch: string,
+  position: number
+) {
+  const out = path.join(ROOT, batch, "out");
+  await mkdir(out, { recursive: true });
+  for (const name of await readdir(job.out))
+    await rename(
+      path.join(job.out, name),
+      path.join(out, `${String(position).padStart(2, "0")} - ${name}`)
+    );
+  await rm(job.dir, { recursive: true, force: true });
+}
+
+export async function finishedFiles(id: string): Promise<string[]> {
+  if (!isJobId(id)) return [];
   const out = path.join(ROOT, id, "out");
-  const [name] = await readdir(out).catch(() => []);
-  return name ? path.join(out, name) : null;
+  const names = await readdir(out).catch(() => []);
+  return names.sort().map((name) => path.join(out, name));
 }
 
 // Finished files are kept for a while rather than deleted once sent, so a

@@ -1,4 +1,4 @@
-import type { ImageJob, ImageResult } from "./image-worker";
+import type { ImageEdit, ImageJob, ImageResult } from "./image-worker";
 
 const OUTPUTS = ["jpg", "png", "webp", "avif", "gif", "tiff", "bmp", "ico", "pdf"];
 const INPUTS = [
@@ -15,8 +15,9 @@ export async function convertImage(
   file: File,
   from: string,
   to: string,
-  signal?: AbortSignal
-): Promise<Blob> {
+  signal?: AbortSignal,
+  edit?: ImageEdit
+): Promise<{ blob: Blob; to: string; width: number; height: number }> {
   const source = from === "svg" ? await rasterizeSvg(file) : file;
   // Next gives bundled files a path without a host, which a worker can't resolve
   const wasm = new URL("@imagemagick/magick-wasm/magick.wasm", import.meta.url);
@@ -25,6 +26,7 @@ export async function convertImage(
     data: new Uint8Array(await source.arrayBuffer()),
     from: from === "svg" ? "png" : from,
     to,
+    edit,
   };
 
   // A fresh worker per image keeps the page responsive and frees its memory after
@@ -38,9 +40,11 @@ export async function convertImage(
       worker.postMessage(job);
     });
     if ("error" in result) throw new Error(result.error);
-    const mime =
-      { jpg: "image/jpeg", ico: "image/x-icon", pdf: "application/pdf" }[to] ?? `image/${to}`;
-    return new Blob([result.data], { type: mime });
+    const { data, ...details } = result;
+    const type =
+      { jpg: "image/jpeg", ico: "image/x-icon", pdf: "application/pdf" }[result.to] ??
+      `image/${result.to}`;
+    return { blob: new Blob([data], { type }), ...details };
   } finally {
     worker.terminate();
   }

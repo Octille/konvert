@@ -1,17 +1,20 @@
 import { readdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { NextRequest, NextResponse } from "next/server";
-import { createJob } from "@/lib/jobs";
+import { NextResponse } from "next/server";
+import { guarded, preflight } from "@/lib/access";
+import { addToBatch, createJob, isJobId } from "@/lib/jobs";
 import type { PrepareEvent } from "@/lib/media-types";
 import { parseMediaUrl, UNSUPPORTED } from "@/lib/platforms";
 import { findMatch, getTrack, tagTrack } from "@/lib/spotify";
 import { formatArgs, friendlyError, ytdlp } from "@/lib/ytdlp";
 
+export const OPTIONS = preflight;
+
 /**
  * Downloads to a temp folder, streaming progress as one JSON event per line.
  * The finished file is then served by /api/download/file.
  */
-export async function POST(req: NextRequest) {
+export const POST = guarded(async (req) => {
   const body = await req.json().catch(() => null);
   const media = parseMediaUrl(body?.url);
   if (!media) return NextResponse.json({ error: UNSUPPORTED }, { status: 400 });
@@ -23,6 +26,10 @@ export async function POST(req: NextRequest) {
 
   const index = Number.isInteger(body.index) && body.index > 0 ? body.index : 1;
   const matchId = /^[\w-]{11}$/.test(body.matchId ?? "") ? body.matchId : null;
+
+  // Items of a "download all" collect in one folder, to be sent as one zip
+  const batch = isJobId(body.batch) ? body.batch : null;
+  const position = Number.isInteger(body.position) ? body.position : 0;
 
   const abort = new AbortController();
   const { signal } = abort;
@@ -76,7 +83,8 @@ export async function POST(req: NextRequest) {
         else await rename(input, path.join(job.out, file));
         await rm(job.work, { recursive: true, force: true });
 
-        send({ type: "done", id: job.id });
+        if (batch) await addToBatch(job, batch, position);
+        send({ type: "done", id: batch ?? job.id });
       } catch (error) {
         if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
         if (!signal.aborted) {
@@ -101,4 +109,4 @@ export async function POST(req: NextRequest) {
       "Cache-Control": "no-store, no-transform",
     },
   });
-}
+});
