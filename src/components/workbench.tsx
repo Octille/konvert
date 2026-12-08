@@ -99,6 +99,28 @@ export function Workbench() {
     };
   }, [addFiles, addLink]);
 
+  const pasteFromClipboard = async () => {
+    setError("");
+    try {
+      const copied = await navigator.clipboard.readText();
+      if (copied.trim()) {
+        if (!addLink(copied)) {
+          setText(copied.trim());
+          setError(UNSUPPORTED);
+        }
+        return;
+      }
+      // No text, so it may be a copied picture or screenshot
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => t.startsWith("image/"));
+        if (type) return addFiles([new File([await item.getType(type)], "pasted.png", { type })]);
+      }
+      setError("There's nothing to paste. Copy a link first.");
+    } catch {
+      setError("Your browser blocked the paste button. Press ⌘V or Ctrl+V instead.");
+    }
+  };
+
   const remove = (id: number) => {
     setEntries((all) => all.filter((e) => e.id !== id));
     prompt.current?.focus({ preventScroll: true });
@@ -148,6 +170,27 @@ export function Workbench() {
                 className="w-full min-w-0 h-12 px-3 bg-transparent text-base caret-live outline-none"
               />
             </div>
+            <button
+              type="button"
+              onClick={pasteFromClipboard}
+              aria-label="Paste"
+              title="Paste"
+              className="button min-h-12! px-3! text-dim! hover:text-ink!"
+            >
+              <svg
+                aria-hidden
+                viewBox="0 0 24 24"
+                width="20"
+                height="20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinejoin="round"
+              >
+                <path d="M9 4H6a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1h-3" />
+                <rect x="9" y="2.5" width="6" height="4" rx="1" />
+              </svg>
+            </button>
             <button type="submit" className={`button min-h-12! ${text.trim() ? "button-next" : ""}`}>
               Download
             </button>

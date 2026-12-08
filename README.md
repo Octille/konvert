@@ -1,6 +1,13 @@
-# Konvert
+<p align="center">
+  <img src="docs/logo.png" alt="Konvert" width="312">
+</p>
 
-Free, open-source media converter and downloader. File conversions run entirely in your browser using WebAssembly, and downloads run through yt-dlp on your own machine.
+<p align="center">
+  Download links. Convert, compress, trim and edit files.<br>
+  One page, no ads, no accounts.
+</p>
+
+![The Konvert home screen, with a prompt for pasting a link and a button for choosing files](docs/home.png)
 
 ## Features
 
@@ -13,6 +20,22 @@ One screen: paste a link to download it, or drop files to convert them. Both wor
 - **Download** from YouTube, X, Instagram, TikTok and SoundCloud, plus Spotify tracks, albums and playlists (audio matched from YouTube). Albums and playlists can be saved as one zip.
 
 Everything except downloading runs in your browser.
+
+## Screenshots
+
+**Paste a link, pick a quality**
+
+![Download options for a YouTube video, from 360p to 2160p, plus mp3 and m4a](docs/download.png)
+
+**Shrink a video, or set your own size limit**
+
+![Compress options for a video: light, balanced, smallest, or a custom limit](docs/compress.png)
+
+**Crop and resize images**
+
+![A square crop being placed on an image](docs/crop.png)
+
+<sub>Screenshots show <a href="https://peach.blender.org">Big Buck Bunny</a>, © Blender Foundation, licensed under <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.</sub>
 
 ## Tech Stack
 
