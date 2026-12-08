@@ -7,6 +7,10 @@
   One page, no ads, no accounts.
 </p>
 
+<p align="center">
+  <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FOctille%2Fkonvert"><img src="https://vercel.com/button" alt="Deploy with Vercel"></a>
+</p>
+
 ![The Konvert home screen, with a prompt for pasting a link and a button for choosing files](docs/home.png)
 
 ## Features
@@ -35,7 +39,7 @@ Everything except downloading runs in your browser.
 
 ![A square crop being placed on an image](docs/crop.png)
 
-<sub>Screenshots show <a href="https://peach.blender.org">Big Buck Bunny</a>, © Blender Foundation, licensed under <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.</sub>
+<sub>Example footage: <a href="https://www.youtube.com/watch?v=iTHUUjTA-LI">NASA</a>. NASA does not endorse this project.</sub>
 
 ## Tech Stack
 
@@ -73,7 +77,11 @@ Put these in `.env.local`:
 
 ## Hosting
 
-The site can live on Vercel for free, while downloads run on your own Mac. Vercel can't run the downloader itself.
+The site can live on Vercel for free:
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FOctille%2Fkonvert)
+
+Every file tool works straight away. Link downloads can't run on Vercel, so they run on your own Mac instead. To set that up:
 
 **1. Start the download server on your Mac**
 
@@ -91,7 +99,7 @@ tailscale funnel 3333
 
 It prints an address like `https://your-mac.your-network.ts.net`.
 
-**3. Deploy the site.** Import the repo on Vercel and set the environment variable `NEXT_PUBLIC_DOWNLOAD_SERVER` to that address.
+**3. Tell the site about it.** In your Vercel project, set the environment variable `NEXT_PUBLIC_DOWNLOAD_SERVER` to that address and redeploy.
 
 **4. Let the site in.** Add your Vercel address to `.env.serve.local` and restart the server:
 
