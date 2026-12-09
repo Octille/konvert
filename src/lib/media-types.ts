@@ -33,4 +33,6 @@ export type PrepareEvent =
   | { type: "progress"; percent: number }
   | { type: "processing" }
   | { type: "done"; id: string }
+  /** The file itself follows, filling the rest of the response */
+  | { type: "file"; name: string; size: number }
   | { type: "error"; error: string };

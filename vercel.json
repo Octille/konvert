@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "src/app/api/download/prepare/route.ts": {
+      "maxDuration": 300,
+      "supportsCancellation": true
+    }
+  }
+}

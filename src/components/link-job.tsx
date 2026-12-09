@@ -3,9 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { Format, MediaInfo, MediaItem } from "@/lib/media-types";
 import { parseMediaUrl, SITE_NAMES } from "@/lib/platforms";
-import { batchAddress, prepare } from "@/lib/prepare";
+import { batchAddress, prepare, type Finished } from "@/lib/prepare";
 import { callServer, NeedsKey, saveKey } from "@/lib/server";
 import { markBusy, useBatch } from "@/lib/use-batch";
+import { zipFiles } from "@/lib/zip";
+import { saveOutput } from "./results";
 import { ChoiceList, Failure, Job, Progress, save, type Choice } from "./ui";
 
 export function LinkJob({ url, onRemove }: { url: string; onRemove: () => void }) {
@@ -84,10 +86,12 @@ function KeyForm({ message, onSave }: { message: string; onSave: () => void }) {
         />
         <button disabled={!key.trim()} className="button button-next">Use this key</button>
       </div>
-      <p className="text-dim">It&apos;s shown when you start the server on your Mac, and only needed once here.</p>
+      <p className="text-dim">You only need to enter it once on this device.</p>
     </form>
   );
 }
+
+const saveFinished = (file: Finished) => ("href" in file ? save(file.href) : saveOutput(file));
 
 const ALL_FORMATS: Choice[] = [
   { id: "1080", name: "video", hint: "up to 1080p", group: "All" },
@@ -96,28 +100,37 @@ const ALL_FORMATS: Choice[] = [
 ];
 
 function DownloadAll({ items, name }: { items: MediaItem[]; name: string }) {
-  const { statuses, finished, started, running, run, reset } = useBatch<MediaItem, string, string>();
+  const { statuses, finished, started, running, run, reset } = useBatch<MediaItem, Finished, Finished>();
   const hasVideo = items.some((item) => item.formats.some((f) => f.type === "video"));
 
   const start = (format: string) => {
     const batch = crypto.randomUUID();
     void run(
       items,
-      (item, signal, report, i) => {
+      async (item, signal, report, i) => {
         const label = `${i + 1} of ${items.length}: ${item.title}`;
         report(label);
-        return prepare(
+        const file = await prepare(
           item,
           format,
           signal,
           (event) => report(label, event.type === "progress" ? Math.round(event.percent) : undefined),
           { batch, position: i + 1 }
         );
+        return "href" in file
+          ? file
+          : { ...file, filename: `${String(i + 1).padStart(2, "0")} - ${file.filename}` };
       },
-      async () => {
-        const address = batchAddress(batch, name);
-        save(address);
-        return address;
+      async (files, signal, report) => {
+        // Sent one by one rather than kept on the server, so zip them here
+        const sent = files.filter((f) => "blob" in f);
+        if (sent.length) report("Making one zip");
+        const all: Finished = sent.length
+          ? { blob: await zipFiles(sent), filename: `${name.replace(/[/\\:*?"<>|]/g, "_")}.zip` }
+          : { href: batchAddress(batch, name) };
+        signal.throwIfAborted();
+        saveFinished(all);
+        return all;
       }
     );
   };
@@ -138,7 +151,7 @@ function DownloadAll({ items, name }: { items: MediaItem[]; name: string }) {
             <span>
               <span className="text-live">✓</span> Saved {done} of {items.length} as one zip
             </span>
-            <button onClick={() => save(finished.result)} className="text-button">
+            <button onClick={() => saveFinished(finished.result)} className="text-button">
               Save again
             </button>
           </p>
@@ -207,7 +220,7 @@ const SERVER_KEEPS_FILES = 50 * 60 * 1000;
 type Status =
   | { state: "choosing" }
   | { state: "working"; label: string; percent?: number }
-  | { state: "done"; href: string; at: number }
+  | { state: "done"; file: Finished; at: number }
   | { state: "error"; message: string };
 
 function Download({ item, compact = false }: { item: MediaItem; compact?: boolean }) {
@@ -228,7 +241,7 @@ function Download({ item, compact = false }: { item: MediaItem; compact?: boolea
     let last = 0;
     let label = "Downloading";
     try {
-      const href = await prepare(item, id, signal, (event) => {
+      const file = await prepare(item, id, signal, (event) => {
         if (signal.aborted) return;
         if (event.type === "progress") {
           const percent = Math.round(event.percent);
@@ -239,8 +252,8 @@ function Download({ item, compact = false }: { item: MediaItem; compact?: boolea
         } else setStatus({ state: "working", label: "Finishing the file" });
       });
       if (signal.aborted) return;
-      save(href);
-      setStatus({ state: "done", href, at: Date.now() });
+      saveFinished(file);
+      setStatus({ state: "done", file, at: Date.now() });
     } catch (error) {
       if (signal.aborted) return;
       setStatus({
@@ -305,7 +318,9 @@ function Download({ item, compact = false }: { item: MediaItem; compact?: boolea
         {status.state === "done" && (
           <button
             onClick={() =>
-              Date.now() - status.at < SERVER_KEEPS_FILES ? save(status.href) : start(format)
+              "blob" in status.file || Date.now() - status.at < SERVER_KEEPS_FILES
+                ? saveFinished(status.file)
+                : start(format)
             }
             className="text-button"
           >

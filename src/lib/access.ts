@@ -13,7 +13,8 @@ export function refusal(
   env: Settings,
   { needsKey = true } = {}
 ): { status: number; error: string } | null {
-  if (env.VERCEL)
+  // Vercel sites are public, so downloads stay off there until a key is set
+  if (env.VERCEL && !env.KONVERT_KEY)
     return { status: 404, error: "Downloads aren't set up on this site yet. The file tools still work." };
 
   const origin = headers.get("origin");

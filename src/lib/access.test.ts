@@ -24,7 +24,10 @@ test("a hosted server needs the right site and the right key", () => {
   assert.equal(status({}, hosted, { needsKey: false }), 200);
 });
 
-test("refuses to run open to another site, or on Vercel", () => {
+test("refuses to run without a key when open to another site or on Vercel", () => {
   assert.equal(status({ origin: site }, { KONVERT_ORIGIN: site }), 503);
-  assert.equal(status({ authorization: "Bearer secret" }, { ...hosted, VERCEL: "1" }), 404);
+  assert.equal(status({}, { VERCEL: "1" }), 404);
+  const vercel = { VERCEL: "1", KONVERT_KEY: "secret" };
+  assert.equal(status({}, vercel), 401);
+  assert.equal(status({ authorization: "Bearer secret" }, vercel), 200);
 });

@@ -81,7 +81,20 @@ The site can live on Vercel for free:
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FOctille%2Fkonvert)
 
-Every file tool works straight away. Link downloads can't run on Vercel, so they run on your own Mac instead. To set that up:
+Every file tool works straight away. Link downloads stay off until you set an access key, because the site is public.
+
+### Downloads on Vercel
+
+Set the environment variable `KONVERT_KEY` to a long random password and redeploy. The site asks for it once per device.
+
+- YouTube often refuses cloud servers, so expect some videos to fail. Spotify songs come from YouTube and can fail too.
+- Each download has to finish in about 4.5 minutes, and each video or audio file is limited to 220 MB.
+- Vercel's [acceptable use policy](https://vercel.com/legal/acceptable-use-policy) restricts scraping and proxying. Using it this way is at your own risk.
+- If a site stops working, redeploy to get the newest yt-dlp.
+
+### Downloads on your own Mac
+
+More reliable, especially for YouTube, but the Mac has to be awake.
 
 **1. Start the download server on your Mac**
 
@@ -107,12 +120,12 @@ It prints an address like `https://your-mac.your-network.ts.net`.
 KONVERT_ORIGIN=https://your-site.vercel.app
 ```
 
-The site asks for the access key the first time you download on each device. Anyone can use the file tools, but downloads need the key.
+The site asks for the access key the first time you download on each device. 
 
 ## Privacy
 
 - Files you convert, compress or edit are processed in your browser and never leave your device.
-- Downloads pass through the machine running Konvert and sit in its temp folder. Files over an hour old are removed when the next download starts.
+- Downloads pass through the machine running Konvert and sit in its temp folder. Files over an hour old are removed when the next download starts. On Vercel they are deleted as soon as they are sent.
 - No analytics, no cookies, no tracking, no accounts.
 
 ## Known Limitations

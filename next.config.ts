@@ -5,6 +5,11 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: __dirname,
   // Lets a second copy run without disturbing the dev server
   distDir: process.env.KONVERT_DIST || ".next",
+  // Only present in Vercel's builds (scripts/fetch-binaries.mjs)
+  outputFileTracingIncludes: {
+    "/api/download": ["./bin/yt-dlp"],
+    "/api/download/prepare": ["./bin/*"],
+  },
   // Both tools now live on the home page
   async redirects() {
     return ["/convert", "/download"].map((source) => ({

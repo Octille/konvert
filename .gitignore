@@ -12,6 +12,7 @@
 /.next/
 /.next-serve/
 /public/pdfjs/
+/bin/
 /out/
 
 # production

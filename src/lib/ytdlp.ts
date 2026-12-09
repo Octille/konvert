@@ -1,12 +1,20 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { Format, MediaInfo, MediaItem } from "./media-types";
 
 const MAX_ITEMS = 10;
 
+/** On Vercel, requests don't share a disk and space is tight. */
+export const ON_VERCEL = !!process.env.VERCEL;
+const BUNDLED = path.join(process.cwd(), "bin");
+
+export const FFMPEG = ON_VERCEL ? path.join(BUNDLED, "ffmpeg") : "ffmpeg";
+
 function ytdlpPath(): string {
   if (process.env.YTDLP_PATH) return process.env.YTDLP_PATH;
+  if (ON_VERCEL) return path.join(BUNDLED, "yt-dlp");
   const local = path.join(process.cwd(), ".venv", "bin", "yt-dlp");
   return existsSync(local) ? local : "yt-dlp";
 }
@@ -62,6 +70,7 @@ export function ytdlp(args: string[], url: string, options?: Parameters<typeof r
       "--socket-timeout", "15",
       // YouTube needs a JavaScript runtime; reuse the one running this server
       "--js-runtimes", `node:${process.execPath}`,
+      ...(ON_VERCEL ? ["--ffmpeg-location", BUNDLED, "--cache-dir", path.join(os.tmpdir(), "yt-dlp")] : []),
       ...(browser ? ["--cookies-from-browser", browser] : []),
       ...args,
       "--",
@@ -82,6 +91,10 @@ export function friendlyError(stderr: string): string {
     return "There's no video in that post.";
   if (/unable to obtain file audio codec/i.test(message))
     return "That video has no sound.";
+  if (ON_VERCEL && /not a bot/i.test(message))
+    return "YouTube is refusing this server right now. Try again in a few minutes, or use Konvert on your own computer.";
+  if (ON_VERCEL && /empty media response|log ?in|sign in|cookies|rate-limit/i.test(message))
+    return "This site wants a login for that post, which the hosted version can't do. Try Konvert on your own computer.";
   if (/empty media response|log ?in|sign in|cookies|rate-limit/i.test(message))
     return "This site wants a login for that post, or is rate-limiting you. If you can see it in your browser, set YTDLP_COOKIES_FROM_BROWSER (see the README).";
   if (/private|unavailable|not available|removed|suspended|404/i.test(message))

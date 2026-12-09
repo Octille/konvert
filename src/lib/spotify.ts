@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pickMatch, searchQuery, type Candidate, type Track } from "./match";
 import type { MediaInfo, MediaItem } from "./media-types";
-import { AUDIO_FORMATS, formatDuration, friendlyError, run, ytdlp } from "./ytdlp";
+import { AUDIO_FORMATS, FFMPEG, formatDuration, friendlyError, run, ytdlp } from "./ytdlp";
 
 // Spotify's own audio is DRM-protected, so only the public track details are
 // read from Spotify. The audio comes from the matching YouTube upload.
@@ -140,7 +140,7 @@ export async function tagTrack(
   }
 
   const { code, stderr } = await run(
-    "ffmpeg",
+    FFMPEG,
     [
       "-v", "error", "-i", input,
       ...(cover
