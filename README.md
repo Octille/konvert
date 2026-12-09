@@ -13,6 +13,20 @@
 
 ![The Konvert home screen, with a prompt for pasting a link and a button for choosing files](docs/home.png)
 
+## Desktop app
+
+Prefer an app? Download Konvert for Mac or Windows from the [latest release](https://github.com/Octille/konvert/releases/latest).
+
+| | Download | Works on |
+|---|---|---|
+| **Mac** | [Konvert for Mac](https://github.com/Octille/konvert/releases/latest/download/Konvert-1.0.1-mac-apple-silicon.dmg) | Apple silicon (M1 or newer) |
+| **Windows** | [Konvert for Windows](https://github.com/Octille/konvert/releases/latest/download/Konvert-1.0.1-windows-setup.exe) | 64-bit Windows 10 or 11 |
+
+The app runs everything on your computer, so link downloads need no access key. The first time you open it, your computer may warn you because the app isn't signed:
+
+- **Mac:** System Settings → Privacy & Security → **Open Anyway**
+- **Windows:** **More info → Run anyway**
+
 ## Features
 
 One screen: paste a link to download it, or drop files to convert them. Both work anywhere on the page, and several files can be converted at once.
